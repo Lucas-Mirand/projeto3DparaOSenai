@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulação 3D - Plataforma Elevatória Marcon</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #222;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui-container {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 15px 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            text-align: center;
+            min-width: 300px;
+        }
+        h3 {
+            margin: 0 0 10px 0;
+            color: #333;
+            font-size: 16px;
+        }
+        input[type=range] {
+            width: 100%;
+            cursor: pointer;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            pointer-events: none;
+            background: rgba(0,0,0,0.5);
+            padding: 10px;
+            border-radius: 5px;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="info">
+        <h2>Marcon 4605 (Simulação)</h2>
+        <p>Clique e arraste para girar a câmera.<br>Use o scroll para dar zoom.</p>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-container">
+        <h3>Controle de Elevação</h3>
+        <input type="range" id="liftSlider" min="0" max="100" value="0">
+    </div>
+
+    <script>
+        // 1. CONFIGURAÇÃO BÁSICA DA CENA
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xd0d0d0); // Fundo cinza claro
+        // Adicionando uma névoa para dar profundidade
+        scene.fog = new THREE.Fog(0xd0d0d0, 10, 50);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(-6, 4, 8);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true; // Habilitando sombras realistas
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 1, 0);
+        controls.update();
+
+        // 2. ILUMINAÇÃO
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(5, 10, 5);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        scene.add(dirLight);
+
+        // 3. MATERIAIS
+        // Cor azul característica da Marcon
+        const marconBlue = new THREE.MeshStandardMaterial({ color: 0x2b5b7a, roughness: 0.4, metalness: 0.3 });
+        const darkMetal = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.7, metalness: 0.5 });
+        const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.5, metalness: 0.1 });
+
+        // 4. CHÃO
+        const floorGeo = new THREE.PlaneGeometry(50, 50);
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x999999, roughness: 0.8 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        // 5. CONSTRUÇÃO DA PLATAFORMA (HIERARQUIA DE GRUPOS)
+        const liftMachine = new THREE.Group();
+        scene.add(liftMachine);
+
+        // --- Base Inferior ---
+        const baseGeo = new THREE.BoxGeometry(4.5, 0.3, 1.2);
+        const base = new THREE.Mesh(baseGeo, marconBlue);
+        base.position.y = 0.4;
+        base.castShadow = true;
+        base.receiveShadow = true;
+        liftMachine.add(base);
+
+        // --- Torre Traseira (onde fica o pistão hidráulico) ---
+        const towerGeo = new THREE.BoxGeometry(1.2, 1.8, 1.4);
+        const tower = new THREE.Mesh(towerGeo, marconBlue);
+        tower.position.set(1.6, 1.05, 0);
+        tower.castShadow = true;
+        tower.receiveShadow = true;
+        base.add(tower);
+
+        // --- Caixa do Pedal/Motor (Preta) ---
+        const motorGeo = new THREE.BoxGeometry(0.6, 0.8, 0.8);
+        const motor = new THREE.Mesh(motorGeo, darkMetal);
+        motor.position.set(0.8, -0.1, 0);
+        motor.castShadow = true;
+        tower.add(motor);
+
+        // --- Alavanca de Empurrar ---
+        const handleGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.5);
+        const handle = new THREE.Mesh(handleGeo, darkMetal);
+        handle.position.set(2.8, 1.8, 0.4);
+        handle.rotation.z = -Math.PI / 8;
+        handle.castShadow = true;
+        base.add(handle);
+
+        // --- Rodas ---
+        function createWheel(x, z) {
+            const wheelGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 32);
+            const wheel = new THREE.Mesh(wheelGeo, wheelMaterial);
+            wheel.rotation.x = Math.PI / 2;
+            wheel.position.set(x, -0.15, z);
+            wheel.castShadow = true;
+            base.add(wheel);
+        }
+        createWheel(-1.8, 0.7);  // Frente Esq
+        createWheel(-1.8, -0.7); // Frente Dir
+        createWheel(1.8, 0.7);   // Trás Esq
+        createWheel(1.8, -0.7);  // Trás Dir
+
+        // --- SISTEMA DE ELEVAÇÃO (Braço e Plataforma) ---
+        // Ponto de giro principal na torre
+        const armPivot = new THREE.Group();
+        armPivot.position.set(-0.6, 0.5, 0); // Relativo à torre
+        tower.add(armPivot);
+
+        // Braço principal de elevação
+        const armGeo = new THREE.BoxGeometry(3.5, 0.3, 0.8);
+        const arm = new THREE.Mesh(armGeo, marconBlue);
+        // Deslocamos o braço para que o ponto de giro fique na extremidade
+        arm.position.set(-1.75, 0, 0); 
+        arm.castShadow = true;
+        arm.receiveShadow = true;
+        armPivot.add(arm);
+
+        // Ponto de giro da plataforma (na ponta do braço)
+        const platformPivot = new THREE.Group();
+        platformPivot.position.set(-1.75, 0, 0); // Extremidade oposta do braço
+        arm.add(platformPivot);
+
+        // A prancha (Plataforma onde vai a carga)
+        const platGeo = new THREE.BoxGeometry(2.8, 0.1, 1.6);
+        const platform = new THREE.Mesh(platGeo, marconBlue);
+        platform.position.set(0, 0.15, 0); // Centralizado no pivot
+        platform.castShadow = true;
+        platform.receiveShadow = true;
+        platformPivot.add(platform);
+
+        // 6. LÓGICA DE ANIMAÇÃO (CINEMÁTICA)
+        const slider = document.getElementById('liftSlider');
+
+        function updateLift() {
+            const value = slider.value / 100; // Valor entre 0 e 1
+            
+            // Ângulos do braço (em radianos)
+            const minAngle = -Math.PI / 7; // Abaixado (apontando pra baixo)
+            const maxAngle = Math.PI / 7;  // Levantado (apontando pra cima)
+            
+            const currentAngle = minAngle + (maxAngle - minAngle) * value;
+
+            // Rotaciona o braço
+            armPivot.rotation.z = currentAngle;
+
+            // O SEGREDO: Para a plataforma continuar sempre reta (paralela ao chão),
+            // ela precisa girar na direção oposta ao braço com o mesmo ângulo.
+            platformPivot.rotation.z = -currentAngle;
+        }
+
+        // Atualiza a plataforma quando o usuário move o slider
+        slider.addEventListener('input', updateLift);
+        
+        // Setup inicial
+        updateLift(); 
+
+        // 7. LOOP DE RENDERIZAÇÃO
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // 8. RESPONSIVIDADE (Ajustar ao redimensionar a tela)
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
